@@ -1,6 +1,6 @@
 {
   "name": "@jiang_li/dsh-im-companion",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Segmented IM replies and scheduled proactive messages for @xmanrui/dsh-im and dsh-onebot-qq",
   "type": "module",
   "license": "MIT",

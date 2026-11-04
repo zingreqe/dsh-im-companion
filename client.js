@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-im-companion',
+  id: '@jiang_li/dsh-im-companion',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
