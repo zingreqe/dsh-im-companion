@@ -1,5 +1,7 @@
 # dsh-im-companion
 
+`@jiang_li/dsh-im-companion` · [GitHub](https://github.com/zingreqe/dsh-im-companion) · MIT
+
 因为 `@xmanrui/dsh-im` 插件和 `dsh-onebot-qq` 插件均没有提供分段发送和自动发送的功能，为了使得使用这两个插件的dsh更加拟人，所以该插件给 `@xmanrui/dsh-im` 和 `dsh-onebot-qq` 补三块能力：
 
 1. **分段发送**：可以让大模型自行进行消息分段——它写的空行就是气泡边界。插件按段落逐条发出，前几段由本插件发送，最后一段仍交给 dsh-im 原链路，不会重复发送。不额外加提示词，因此不会覆盖或绕开系统提示词、其他插件的上下文注入。
@@ -14,6 +16,14 @@
 `dsh-onebot-qq` 不向宿主暴露服务，所以这里用两个缝：包装它的 `OutboundPipeline.prototype.sendToChat`，出站文本按空行拆成多条气泡（仍然走它自己的 Markdown 清理、转发块、t2i、队列与重连补发）；自动发送则在 `onebot-private-<QQ>` / `onebot-group-<群>` 这条真实会话里发一轮 Agent，面板中每个 QQ 私聊/群聊都是一张独立的卡片（`onebot:private:<QQ>` / `onebot:group:<群>`），可以同时给多个私聊开启自动发送，时间窗、间隔、随机性、每日上限、回复后静默和话题提示都各配各的；旧的单个「QQ（dsh-onebot-qq）」配置会自动迁移到它绑定的那条聊天上。活跃 QQ 会话的最终回复由 bridge 自己投递；冷会话（重启后还没收到过消息）bridge 不会投递，这时插件会在 6 秒后接管：先通过 `ChatBridge.prototype.onSessionEvent` 捕获到的 bridge 实例走它自己的出站闸门分段发送，bridge 还没出现时再退回 `qq_send_segments` 工具（每段切到 500 字以内、每批 9 段）。
 
 需要该 QQ 机器人之前至少和用户聊过一次（这样才存在绑定会话）；冷会话会在 30 秒内被索引出来。
+
+## 安装
+
+```bash
+dsh plugin --profile web add @jiang_li/dsh-im-companion
+```
+
+装好后重启或重载 DSH。插件依赖 `@xmanrui/dsh-im` 和/或 `dsh-onebot-qq`：两者都没装时仍能加载，面板里只会显示空列表。本地开发时也可以把 `plugin_manager install_bundle` 指向源码目录（profile 里是软链接，方便热改）。
 
 ## 使用
 

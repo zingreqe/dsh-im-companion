@@ -1,8 +1,7 @@
 {
-  "name": "dsh-im-companion",
-  "version": "1.4.0",
-  "private": true,
-  "description": "Segmented IM replies and scheduled proactive messages for @xmanrui/dsh-im",
+  "name": "@jiang_li/dsh-im-companion",
+  "version": "1.4.1",
+  "description": "Segmented IM replies and scheduled proactive messages for @xmanrui/dsh-im and dsh-onebot-qq",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -15,6 +14,7 @@
     "./icon": "./icon.svg"
   },
   "files": [
+    "LICENSE",
     "index.js",
     "client.js",
     "src",
@@ -34,5 +34,27 @@
   },
   "scripts": {
     "test": "node test/auto.test.mjs && node test/context.test.mjs && node test/onebot.test.mjs && node test/prompt.test.mjs && node test/segmenter.test.mjs && node test/topics.test.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "im",
+    "weixin",
+    "qq",
+    "onebot",
+    "proactive-messages"
+  ],
+  "author": "jiang_li",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zingreqe/dsh-im-companion.git"
+  },
+  "homepage": "https://github.com/zingreqe/dsh-im-companion#readme",
+  "bugs": {
+    "url": "https://github.com/zingreqe/dsh-im-companion/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
