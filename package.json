@@ -1,0 +1,38 @@
+{
+  "name": "dsh-im-companion",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Segmented IM replies and scheduled proactive messages for @xmanrui/dsh-im",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "scripts": {
+    "test": "node test/auto.test.mjs && node test/context.test.mjs && node test/onebot.test.mjs && node test/prompt.test.mjs && node test/segmenter.test.mjs && node test/topics.test.mjs"
+  }
+}
