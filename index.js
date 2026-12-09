@@ -6,6 +6,7 @@ import { createTargetService } from './src/targets.mjs';
 import { createSegmenter } from './src/segmenter.mjs';
 import { createAutoMessenger } from './src/auto.mjs';
 import { createTopicService } from './src/topics.mjs';
+import { createScheduledService } from './src/scheduled.mjs';
 import { createContextReader } from './src/context.mjs';
 import { createOnebotService } from './src/onebot.mjs';
 import { bindRoutes, createLogBuffer } from './src/http.mjs';
@@ -109,6 +110,12 @@ export function apply(ctx) {
     topics,
     onebot,
   });
+  const scheduled = createScheduledService({
+    ctx, store, conversations, context: contextReader,
+    ensureTarget: targets.ensureTarget, sendText: targets.sendText, log,
+  });
+  ctx.on('agent/inbox/claimed', (payload) => scheduled.claim(payload), { global: true });
+  ctx.on('session/event', (session, event) => scheduled.end(session, event), { global: true });
 
   ctx.inject(['typertGateway'], (scope) => {
     scope.effect(
@@ -124,6 +131,7 @@ export function apply(ctx) {
         conversations,
         auto,
         topics,
+        scheduled,
         log,
         stats: segmenter.stats,
       }),
@@ -134,7 +142,8 @@ export function apply(ctx) {
   ctx.inject(['tools'], (scope) => {
     scope.effect(() => {
       topics.setTools(scope.tools);
-      return () => topics.setTools(null);
+      scheduled.setTools(scope.tools);
+      return () => { topics.setTools(null); scheduled.setTools(null); };
     }, 'dsh-im-companion: topics tool');
   });
 
@@ -146,11 +155,13 @@ export function apply(ctx) {
   });
 
   auto.start();
+  scheduled.start();
   topics.start();
   onebot.start();
   onebot.install().catch((error) => log.warn(`QQ 分段接管失败：${error?.message ?? error}`));
   ctx.effect(() => () => {
     auto.stop();
+    scheduled.stop();
     onebot.stop();
     onebot.dispose();
     topics.dispose();
