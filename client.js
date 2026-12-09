@@ -453,11 +453,18 @@ window.__ModuleLoader__.load({
       const [platform, setPlatform] = useState('');
 
       const platformLabels = { qq: 'QQ', weixin: '微信', feishu: '飞书', telegram: 'Telegram', discord: 'Discord', slack: 'Slack', dingtalk: '钉钉', wecom: '企业微信', wecomapp: '企业微信应用', 'wecom-app': '企业微信应用', matrix: 'Matrix', imessage: 'iMessage', whatsapp: 'WhatsApp' };
+      // 平台已经由左栏区分，这里只留机器人自身的名字，避免「微信 · 微信 · id」。
+      const nameOf = (bot) => {
+        const raw = String(bot.botLabel ?? bot.label ?? bot.botId ?? '').trim();
+        const parts = raw.split('·').map((part) => part.trim()).filter(Boolean);
+        const trimmed = parts.length > 1 ? parts.slice(1).join(' · ') : raw;
+        return trimmed || bot.botId;
+      };
       const eligible = useMemo(() => bots.filter((bot) => platformLabels[bot.channel] && bot.channel !== 'onebot' && bot.channel !== 'email')
         .filter((bot) => (bot.channel === 'qq' || bot.channel === 'weixin')
           ? (bot.conversations ?? []).some((chat) => chat.kind === 'user' && (bot.sessions ?? []).some((session) => session.kind === 'user' && session.key === chat.key && session.sessionId && !session.archived))
           : (bot.targets ?? []).some((target) => target.kind === 'user'))
-        .map((bot) => ({ channel: bot.channel, botId: bot.botId, label: `${platformLabels[bot.channel]} · ${bot.botLabel ?? bot.label ?? bot.botId}` })), [bots]);
+        .map((bot) => ({ channel: bot.channel, botId: bot.botId, label: nameOf(bot) })), [bots]);
       const platforms = [...new Set(eligible.map((item) => item.channel))];
       const selectedPlatform = platforms.includes(platform) ? platform : (platforms[0] ?? '');
       const platformBots = eligible.filter((item) => item.channel === selectedPlatform);
@@ -552,7 +559,10 @@ window.__ModuleLoader__.load({
             style: { accentColor: C.accent, margin: 0, cursor: 'pointer', flex: 'none' },
           }),
           h('span', {
-            style: { fontSize: 13, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+            style: {
+              fontSize: 13, color: C.text, lineHeight: 1.4,
+              overflowWrap: 'anywhere', wordBreak: 'break-all', minWidth: 0,
+            },
           }, item.label));
       };
 
@@ -563,7 +573,11 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
           h('span', { style: { fontSize: 13, fontWeight: 600, color: C.text } }, formatTime(job.scheduledAt)),
           chip(platformName(job.channel)),
-          chip(job.chatLabel || job.botId || job.sessionId),
+          chip((() => {
+            const parts = String(job.chatLabel ?? '').split('·').map((part) => part.trim()).filter(Boolean);
+            const trimmed = parts.length > 1 ? parts.slice(1).join(' · ') : parts[0];
+            return trimmed || job.botId || job.sessionId;
+          })()),
           h('span', { style: { flex: 1 } }),
           chip(statusLabel[job.status] ?? job.status, job.status === 'failed')),
         h('div', { style: { fontSize: 12, color: C.muted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, job.prompt),

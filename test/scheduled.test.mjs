@@ -67,6 +67,12 @@ assert.equal(calls.filter((call) => Array.isArray(call) && call[0] === 'prompt')
 assert.equal(calls.filter((call) => Array.isArray(call) && call[0] === 'send').length, 2);
 assert.equal(calls.find((call) => Array.isArray(call) && call[0] === 'target')[1], 'qq-a');
 assert.equal(calls.find((call) => Array.isArray(call) && call[0] === 'target')[3], 'user');
+// 取消最后一个授权也必须成功：空授权是合法状态。
+await service.setAuthorization({ enabled: true, allowedBots: [] });
+assert.equal(store.data.scheduled.allowedBots.length, 0);
+assert.equal(store.data.scheduled.allowedPrivateChats.length, 0);
+assert.equal(store.data.scheduled.enabled, true);
+
 const testDir = mkdtempSync(join(tmpdir(), 'dsh-im-companion-scheduled-'));
 try {
   const path = join(testDir, 'settings.json');

@@ -238,16 +238,14 @@ export function createScheduledService({ ctx, store, conversations, context, ens
     for (const entry of requestedBots) {
       const bot = bots.find((item) => item.channel === entry.channel && item.botId === entry.botId);
       if (!bot || UNSUPPORTED.has(entry.channel)) throw new Error('授权列表中有不支持的平台');
-      if (!['qq', 'weixin'].includes(entry.channel)) {
-        const targets = await conversations.targetsFor(bot);
-        if (!targets.some((target) => target.kind === 'user')) throw new Error('该机器人没有可用的私聊投递目标');
-      } else if (!normalized.allowedPrivateChats.some((item) => item.channel === entry.channel && item.botId === entry.botId)) {
-        throw new Error('QQ/微信授权需要至少一个已绑定私聊');
-      }
     }
+    // Empty authorization is a valid state: turning a bot off must never be
+    // blocked just because it was the last selected one.
     settings().enabled = input.enabled;
     settings().allowedBots = requestedBots;
-    settings().allowedPrivateChats = normalized.allowedPrivateChats;
+    settings().allowedPrivateChats = normalized.allowedPrivateChats.filter((item) => requestedBots.some((bot) => (
+      bot.channel === item.channel && bot.botId === item.botId
+    )));
     persistNow();
     syncTool();
     return snapshot();
