@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
     minDelayMs: 500,
     maxDelayMs: 2600,
     charsPerSecond: 12,
+    format: 'markdown',
   }),
   auto: Object.freeze({
     enabled: false,
@@ -190,6 +191,8 @@ export function normalizeSettings(raw) {
     minDelayMs: clampInt(segmentSource.minDelayMs, 0, 15000, DEFAULT_SETTINGS.segment.minDelayMs),
     maxDelayMs: clampInt(segmentSource.maxDelayMs, 0, 15000, DEFAULT_SETTINGS.segment.maxDelayMs),
     charsPerSecond: clampNumber(segmentSource.charsPerSecond, 1, 40, DEFAULT_SETTINGS.segment.charsPerSecond),
+    // 分段气泡与 dsh-im 的最终回复保持同一种渲染：默认 markdown，可选 plain。
+    format: segmentSource.format === 'plain' ? 'plain' : DEFAULT_SETTINGS.segment.format,
   };
   if (segment.maxDelayMs < segment.minDelayMs) segment.maxDelayMs = segment.minDelayMs;
 

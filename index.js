@@ -87,6 +87,10 @@ export function apply(ctx) {
   });
   const targets = createTargetService({ dshIm: () => optionalService(ctx, 'dshIm'), log });
   const topics = createTopicService({ ctx, store, log });
+  // 分段气泡、自动消息用和 dsh-im 最终回复相同的渲染方式（可在设置里改成纯文本）。
+  const sendText = (botId, targetId, text) => (
+    targets.sendText(botId, targetId, text, store.data.segment.format)
+  );
   const contextReader = createContextReader({ ctx, log });
 
   const segmenter = createSegmenter({
@@ -94,7 +98,7 @@ export function apply(ctx) {
     log: (level, message) => log[level === 'warn' ? 'warn' : 'info'](message),
     resolveConversation: (channel, sessionId) => conversations.resolveBySession(channel, sessionId),
     ensureTarget: targets.ensureTarget,
-    sendText: targets.sendText,
+    sendText,
     onReplyFinalized: (info) => auto.noteReply(info),
   });
 
@@ -103,7 +107,7 @@ export function apply(ctx) {
     store,
     log,
     ensureTarget: targets.ensureTarget,
-    sendText: targets.sendText,
+    sendText,
     conversations,
     context: contextReader,
     topics,

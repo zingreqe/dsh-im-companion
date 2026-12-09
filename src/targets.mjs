@@ -51,9 +51,20 @@ export function createTargetService({ dshIm, log }) {
     return targetId;
   }
 
-  async function sendText(botId, targetId, text) {
+  async function sendText(botId, targetId, text, format = 'markdown') {
     if (typeof text !== 'string' || !text.trim()) throw new Error('消息为空');
-    await api().send(botId, targetId, text, { format: 'plain' });
+    const wanted = format === 'plain' ? 'plain' : 'markdown';
+    if (wanted === 'plain') {
+      await api().send(botId, targetId, text, { format: 'plain' });
+      return;
+    }
+    try {
+      await api().send(botId, targetId, text, { format: 'markdown' });
+    } catch (error) {
+      // 渠道不支持 markdown（例如机器人没有对应权限）时退回纯文本，不静默丢消息。
+      log('warn', `markdown 发送失败，退回纯文本：${error?.message ?? error}`);
+      await api().send(botId, targetId, text, { format: 'plain' });
+    }
   }
 
   return { ensureTarget, sendText, clear: () => cache.clear() };
