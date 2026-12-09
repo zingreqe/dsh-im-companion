@@ -73,6 +73,40 @@ assert.equal(store.data.scheduled.allowedBots.length, 0);
 assert.equal(store.data.scheduled.allowedPrivateChats.length, 0);
 assert.equal(store.data.scheduled.enabled, true);
 
+// 两个 QQ bot 各自绑不同会话：每条预约锁死自己的 bot，投递不会串到对方。
+const bind2 = [
+  { key: 'c2c:userA', kind: 'user', route: { userOpenId: 'userA' }, label: 'QQ A', channel: 'qq', botId: 'qq-a', sessionId: 'sA' },
+  { key: 'c2c:userB', kind: 'user', route: { userOpenId: 'userB' }, label: 'QQ B', channel: 'qq', botId: 'qq-b', sessionId: 'sB' },
+];
+const calls2 = [];
+const store2 = {
+  data: normalizeSettings({ scheduled: { enabled: true, allowedBots: [{ channel: 'qq', botId: 'qq-a' }, { channel: 'qq', botId: 'qq-b' }] } }),
+  persist() {},
+  flush() {},
+};
+const svc2 = createScheduledService({ ctx: {}, store: store2,
+  conversations: {
+    async bots() { return [{ channel: 'qq', botId: 'qq-a' }, { channel: 'qq', botId: 'qq-b' }]; },
+    conversationsFor(bot) { return bind2.filter((item) => item.botId === bot.botId); },
+  },
+  context: { async promptSession() {}, async waitForTurn() { return '好的'; } },
+  ensureTarget: async (botId) => { calls2.push(['target', botId]); return `tid-${botId}`; },
+  sendText: async (botId) => { calls2.push(['send', botId]); },
+  log: () => {} });
+const agentA = { session: { id: 'sA' } };
+const agentB = { session: { id: 'sB' } };
+svc2.claim({ agent: agentA, turn: 1, message: { source: { kind: 'user', rpcId: rpc('qq') } } });
+svc2.claim({ agent: agentB, turn: 1, message: { source: { kind: 'user', rpcId: rpc('qq') } } });
+const jobA = await svc2._execute({ action: 'create', at: at(), prompt: 'A 的提醒' }, { agent: agentA });
+const jobB = await svc2._execute({ action: 'create', at: at(), prompt: 'B 的提醒' }, { agent: agentB });
+assert.equal(jobA.jobs[0].botId, 'qq-a');
+assert.equal(jobB.jobs[0].botId, 'qq-b');
+for (const job of store2.data.scheduled.jobs) job.scheduledAt = Date.now() - 1;
+await svc2._tick();
+assert.deepEqual(calls2.filter((call) => call[0] === 'target').map((call) => call[1]).sort(), ['qq-a', 'qq-b']);
+assert.deepEqual(calls2.filter((call) => call[0] === 'send').map((call) => call[1]).sort(), ['qq-a', 'qq-b']);
+assert.equal(store2.data.scheduled.jobs.filter((job) => job.status === 'sent').length, 2);
+
 const testDir = mkdtempSync(join(tmpdir(), 'dsh-im-companion-scheduled-'));
 try {
   const path = join(testDir, 'settings.json');
