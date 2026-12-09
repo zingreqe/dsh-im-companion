@@ -803,6 +803,16 @@ window.__ModuleLoader__.load({
               }),
               h('span', { style: { fontSize: 11, color: C.faint } }, '停顿按上一段字数估算'),
             ),
+            h(Field, { label: '消息格式', hint: 'markdown 与 dsh-im 最终回复一致；渠道不支持时会自动退回纯文本' },
+              h('select', {
+                value: segment.format === 'plain' ? 'plain' : 'markdown',
+                onChange: (event) => setDraft((prev) => ({ ...prev, segment: { ...prev.segment, format: event.target.value } })),
+                style: { ...inputStyle(140), cursor: 'pointer' },
+              },
+                h('option', { value: 'markdown' }, 'markdown'),
+                h('option', { value: 'plain' }, '纯文本'),
+              ),
+            ),
           ),
         ),
 

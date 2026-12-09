@@ -33,7 +33,7 @@
     }
   },
   "scripts": {
-    "test": "node test/auto.test.mjs && node test/context.test.mjs && node test/onebot.test.mjs && node test/prompt.test.mjs && node test/segmenter.test.mjs && node test/topics.test.mjs"
+    "test": "node test/auto.test.mjs && node test/context.test.mjs && node test/onebot.test.mjs && node test/prompt.test.mjs && node test/segmenter.test.mjs && node test/topics.test.mjs && node test/format.test.mjs"
   },
   "keywords": [
     "dsh",
