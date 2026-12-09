@@ -154,7 +154,7 @@ export function createScheduledService({ ctx, store, conversations, context, ens
   function toolDefinition() {
     return {
       name: 'scheduled_private_message',
-      description: '在当前 QQ/微信私聊预约主动发送消息；仅已授权且本轮来源唯一的私聊可操作。创建时自动锁定本轮收件人，不接受目标参数。',
+      description: '在当前 IM 私聊预约一条主动消息（到点由你按提示词生成并发出）。只有已授权、且本轮来源能唯一确定的私聊可操作；收件人由本轮来源锁定，不接受目标参数。',
       parameters: { type: 'object', properties: {
         action: { type: 'string', enum: ['create', 'list', 'update', 'cancel'] },
         id: { type: 'string', description: '修改或取消的预约 ID' },
