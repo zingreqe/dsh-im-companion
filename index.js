@@ -82,6 +82,12 @@ export function apply(ctx) {
       if (!dshIm) throw new Error('dsh-im 服务暂时不可用');
       return dshIm.listBots();
     },
+    listTargets: (botId) => {
+      const dshIm = optionalService(ctx, 'dshIm');
+      if (!dshIm?.listTargets) throw new Error('dsh-im 投递目标接口不可用');
+      return dshIm.listTargets(botId);
+    },
+    describeConversationSync: (sessionId) => optionalService(ctx, 'dshIm')?.describeConversationSync?.(sessionId) ?? null,
     log: (level, message) => log[level === 'warn' ? 'warn' : 'info'](message),
     ctx,
     onebot,

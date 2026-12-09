@@ -81,6 +81,7 @@ async function buildState(deps) {
     botLabel: entity.botLabel ?? null,
     conversations: entity.conversations ?? [],
     sessions: entity.sessions ?? [],
+    targets: entity.targets ?? [],
     config: settings.auto.bots[entity.entityId] ?? null,
     runtime: runtime[entity.entityId] ?? null,
   }));

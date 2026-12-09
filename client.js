@@ -449,16 +449,19 @@ window.__ModuleLoader__.load({
       const [authorization, setAuthorization] = useState({ enabled: false, allowedPrivateChats: [] });
       const [message, setMessage] = useState('');
       const [working, setWorking] = useState(false);
+      const [expanded, setExpanded] = useState(false);
+      const [platform, setPlatform] = useState('');
 
-      const eligible = useMemo(() => bots.flatMap((bot) => {
-        const channel = bot.channel;
-        if (channel !== 'qq' && channel !== 'weixin') return [];
-        return (bot.conversations ?? []).filter((chat) => chat.kind === 'user' && chat.key && (bot.sessions ?? []).some((session) => session.kind === 'user' && session.key === chat.key && session.sessionId && !session.archived))
-          .map((chat) => ({ channel, botId: bot.botId, conversationKey: chat.key,
-            sessionId: (bot.sessions ?? []).find((session) => session.kind === 'user' && session.key === chat.key && !session.archived)?.sessionId ?? '',
-            label: `${channel === 'qq' ? 'QQ' : '微信'} · ${bot.botLabel ?? bot.label ?? bot.botId} · ${chat.label ?? chat.key}` }));
-      }), [bots]);
-      const keyOf = (item) => `${item.channel}\u0000${item.botId}\u0000${item.conversationKey}`;
+      const platformLabels = { qq: 'QQ', weixin: '微信', feishu: '飞书', telegram: 'Telegram', discord: 'Discord', slack: 'Slack', dingtalk: '钉钉', wecom: '企业微信', wecomapp: '企业微信应用', matrix: 'Matrix', imessage: 'iMessage', whatsapp: 'WhatsApp' };
+      const eligible = useMemo(() => bots.filter((bot) => platformLabels[bot.channel] && bot.channel !== 'onebot' && bot.channel !== 'email')
+        .filter((bot) => (bot.channel === 'qq' || bot.channel === 'weixin')
+          ? (bot.conversations ?? []).some((chat) => chat.kind === 'user' && (bot.sessions ?? []).some((session) => session.kind === 'user' && session.key === chat.key && session.sessionId && !session.archived))
+          : (bot.targets ?? []).some((target) => target.kind === 'user'))
+        .map((bot) => ({ channel: bot.channel, botId: bot.botId, label: `${platformLabels[bot.channel]} · ${bot.botLabel ?? bot.label ?? bot.botId}` })), [bots]);
+      const platforms = [...new Set(eligible.map((item) => item.channel))];
+      const selectedPlatform = platforms.includes(platform) ? platform : (platforms[0] ?? '');
+      const platformBots = eligible.filter((item) => item.channel === selectedPlatform);
+      const keyOf = (item) => `${item.channel}\u0000${item.botId}`;
       const fetchQueue = useCallback(async () => {
         const response = await fetch(`${API}/state`, { credentials: 'same-origin' });
         const payload = await response.json();
@@ -489,25 +492,27 @@ window.__ModuleLoader__.load({
           return false;
         } finally { setWorking(false); }
       };
-      const allowed = authorization.allowedPrivateChats ?? [];
+      const allowed = authorization.allowedBots ?? [];
       const toggleAuthorization = (item) => {
         const next = allowed.some((entry) => keyOf(entry) === keyOf(item))
           ? allowed.filter((entry) => keyOf(entry) !== keyOf(item))
-          : [...allowed, { channel: item.channel, botId: item.botId, conversationKey: item.conversationKey, sessionId: item.sessionId }];
-        void request('/scheduled/authorization', { enabled: authorization.enabled, allowedPrivateChats: next }, '私聊授权已更新');
+          : [...allowed, { channel: item.channel, botId: item.botId }];
+        void request('/scheduled/authorization', { enabled: authorization.enabled, allowedBots: next }, '私聊授权已更新');
       };
       const status = { queued: '排队中', sending: '发送中', sent: '已发送', failed: '失败', cancelled: '已取消' };
-      return h(Section, { title: '“主动发送”预约队列', subtitle: '仅 QQ / 微信私聊。预约只能在已授权私聊中通过工具创建；Web 页面不会创建预约。', style: { marginTop: 0 },
+      return h(Section, { title: '“主动发送”预约队列', subtitle: '支持已配置主动投递的 IM 私聊；Web 页面不会创建预约。', style: { marginTop: 0 },
         right: h('button', { type: 'button', onClick: () => void fetchQueue().catch((error) => setMessage(`刷新失败：${error.message}`)), style: buttonStyle('ghost') }, '刷新队列') },
-        h('div', { style: { fontSize: 12, color: C.muted, marginBottom: 10 } }, '私聊授权（仅允许勾选的会话接受预约；后端仍须验证私聊与授权）'),
-        h('div', { style: { pointerEvents: working ? 'none' : 'auto', opacity: working ? 0.6 : 1 } },
-          h(Toggle, { checked: authorization.enabled === true, label: authorization.enabled ? '预约私聊授权已开启' : '预约私聊授权关闭',
-            onChange: (enabled) => { if (!working) void request('/scheduled/authorization', { enabled, allowedPrivateChats: allowed }, '私聊授权已更新'); } })),
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10, maxHeight: 140, overflowY: 'auto' } },
-          eligible.length ? eligible.map((item) => h('label', { key: keyOf(item), style: { fontSize: 12, color: C.text, display: 'flex', gap: 8, alignItems: 'center' } },
-            h('input', { type: 'checkbox', checked: allowed.some((entry) => keyOf(entry) === keyOf(item)), disabled: working,
-              onChange: () => toggleAuthorization(item) }), item.label))
-            : h('span', { style: { fontSize: 12, color: C.faint } }, '暂无可用的 QQ / 微信私聊会话；请先在对应平台与机器人私聊。')),
+        h('button', { type: 'button', onClick: () => setExpanded(!expanded), style: { ...buttonStyle('ghost'), width: '100%', textAlign: 'left', marginBottom: expanded ? 10 : 0 } }, expanded ? '收起私聊授权 ▲' : `展开私聊授权（已授权 ${allowed.length} 个机器人） ▼`),
+        expanded ? h('div', {},
+          h('div', { style: { fontSize: 12, color: C.muted, marginBottom: 10 } }, '只勾选机器人，不开放群聊；预约工具会在当前轮再次核验真实私聊目标。'),
+          h('div', { style: { pointerEvents: working ? 'none' : 'auto', opacity: working ? 0.6 : 1 } },
+            h(Toggle, { checked: authorization.enabled === true, label: authorization.enabled ? '预约私聊授权已开启' : '预约私聊授权关闭',
+              onChange: (enabled) => { if (!working) void request('/scheduled/authorization', { enabled, allowedBots: allowed }, '私聊授权已更新'); } })),
+          platforms.length ? h('div', { style: { display: 'grid', gridTemplateColumns: '130px 1fr', gap: 10, marginTop: 10 } },
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } }, platforms.map((item) => h('button', { type: 'button', key: item, onClick: () => setPlatform(item), style: { ...buttonStyle(item === selectedPlatform ? 'primary' : 'ghost'), textAlign: 'left' } }, platformLabels[item]))),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 180, overflowY: 'auto' } }, platformBots.map((item) => h('label', { key: keyOf(item), style: { fontSize: 12, color: C.text, display: 'flex', gap: 8, alignItems: 'center' } }, h('input', { type: 'checkbox', checked: allowed.some((entry) => keyOf(entry) === keyOf(item)), disabled: working, onChange: () => toggleAuthorization(item) }), item.label))))
+            : h('span', { style: { fontSize: 12, color: C.faint } }, '暂无支持主动投递的私聊机器人。'),
+        ) : null,
         message ? h('div', { role: 'status', style: { marginTop: 8, fontSize: 12, color: message.includes('失败') ? C.danger : C.muted } }, message) : null,
         h('div', { style: { marginTop: 18, fontSize: 12, color: C.muted } }, '预约记录 · 排队 / 发送 / 失败'),
         queue === null ? h('div', { style: { fontSize: 12, color: C.faint, marginTop: 8 } }, '队列加载中…')

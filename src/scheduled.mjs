@@ -3,7 +3,8 @@ import { normalizeScheduled } from './settings.mjs';
 import { splitParagraphs } from './splitter.mjs';
 import { deliverDshImPieces } from './auto.mjs';
 
-const CHANNELS = new Set(['qq', 'weixin']);
+const CHANNELS = new Set(['qq', 'weixin', 'feishu', 'telegram', 'discord', 'slack', 'dingtalk', 'wecom', 'wecomapp', 'matrix', 'imessage', 'whatsapp']);
+const UNSUPPORTED = new Set(['email', 'office', 'onebot']);
 const TICK_MS = 10_000;
 const MAX_PENDING = 100;
 const MAX_BUBBLES = 6;
@@ -26,6 +27,7 @@ export function createScheduledService({ ctx, store, conversations, context, ens
   function persistNow() { store.persist(); store.flush(); }
   const publicJob = (job) => ({ ...job });
   const snapshot = () => ({ enabled: settings().enabled,
+    allowedBots: settings().allowedBots.map((entry) => ({ ...entry })),
     allowedPrivateChats: settings().allowedPrivateChats.map((entry) => ({ ...entry })),
     jobs: settings().jobs.slice().sort((a, b) => a.scheduledAt - b.scheduledAt).map(publicJob) });
 
@@ -35,8 +37,10 @@ export function createScheduledService({ ctx, store, conversations, context, ens
   function claim({ agent, message, turn }) {
     if (!agent || !Number.isSafeInteger(turn)) return;
     const rpcId = message?.source?.kind === 'user' ? message.source.rpcId : null;
-    const channel = typeof rpcId === 'string' && /^(qq|weixin)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rpcId)
-      ? rpcId.slice(0, rpcId.indexOf('-')) : null;
+    const prefix = typeof rpcId === 'string' ? rpcId.slice(0, rpcId.indexOf('-')) : '';
+    const channel = typeof rpcId === 'string' && CHANNELS.has(prefix)
+      && new RegExp(`^${prefix}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, 'i').test(rpcId)
+      ? prefix : null;
     origins.set(agent, { turn, channel: CHANNELS.has(channel) ? channel : null });
     if (agent.session?.id) activeBySession.set(agent.session.id, agent);
   }
@@ -51,9 +55,38 @@ export function createScheduledService({ ctx, store, conversations, context, ens
     }
   }
 
+  function routeValues(route) {
+    if (!route || typeof route !== 'object') return [];
+    return Object.values(route).flatMap((value) => typeof value === 'string' ? [value] : []);
+  }
+  function matchesDescription(target, described) {
+    const wanted = [described?.chatId, described?.senderId].filter((value) => typeof value === 'string' && value);
+    const values = routeValues(target.route);
+    return wanted.length > 0 && values.some((value) => wanted.includes(value));
+  }
+  async function genericOrigin(agent, origin) {
+    const described = conversations.describeConversationSync?.(agent.session.id);
+    if (!described || described.channel !== origin.channel || !described.botId) throw new Error('无法确认本轮平台和机器人来源，不能预约');
+    const chatType = String(described.chatType ?? '').toLowerCase();
+    if (chatType && !['direct', 'private', 'user', 'c2c', 'p2p'].some((part) => chatType.includes(part))) {
+      throw new Error('仅允许私聊预约，群聊、频道和话题不可预约');
+    }
+    const bot = (await conversations.bots()).find((item) => item.channel === origin.channel && item.botId === described.botId);
+    const targets = bot ? await conversations.targetsFor(bot) : [];
+    const matches = targets.filter((target) => target.kind === 'user' && matchesDescription(target, described));
+    if (matches.length !== 1) throw new Error('本轮私聊投递目标无法唯一确认，已拒绝预约');
+    const target = matches[0];
+    if (!settings().allowedBots.some((entry) => entry.channel === origin.channel && entry.botId === described.botId)) {
+      throw new Error('当前机器人尚未获得主动发送权限');
+    }
+    return { channel: origin.channel, botId: described.botId, conversationKey: described.conversationKey ?? '',
+      targetId: target.targetId, sessionId: agent.session.id, kind: 'user', route: target.route,
+      chatLabel: target.name ?? `${origin.channel} · 私聊` };
+  }
   async function uniqueOrigin(agent) {
     const origin = agent && origins.get(agent);
-    if (!origin?.channel || !agent?.session?.id) throw new Error('当前轮不是已识别的 QQ/微信私聊消息，不能预约');
+    if (!origin?.channel || !agent?.session?.id || UNSUPPORTED.has(origin.channel)) throw new Error('当前轮不是已识别的支持平台私聊消息，不能预约');
+    if (!['qq', 'weixin'].includes(origin.channel)) return genericOrigin(agent, origin);
     const candidates = [];
     for (const bot of await conversations.bots()) {
       if (bot.channel !== origin.channel) continue;
@@ -67,14 +100,10 @@ export function createScheduledService({ ctx, store, conversations, context, ens
     }
     if (candidates.length !== 1) throw new Error('本轮平台在该会话绑定了多个聊天或没有绑定，无法确认私聊来源');
     const target = candidates[0];
-    if (target.kind !== 'user' || !target.conversationKey.startsWith(PRIVATE_KEY[target.channel])) {
-      throw new Error('仅允许 QQ/微信私聊预约，群聊不可预约');
-    }
-    if (!settings().enabled || !settings().allowedPrivateChats.some((entry) =>
-      entry.channel === target.channel && entry.botId === target.botId
-      && entry.conversationKey === target.conversationKey && entry.sessionId === target.sessionId)) {
-      throw new Error('当前私聊尚未获得主动发送权限');
-    }
+    if (target.kind !== 'user' || !target.conversationKey.startsWith(PRIVATE_KEY[target.channel])) throw new Error('仅允许私聊预约，群聊不可预约');
+    if (!settings().enabled || !(settings().allowedBots.some((entry) => entry.channel === target.channel && entry.botId === target.botId)
+      || settings().allowedPrivateChats.some((entry) => entry.channel === target.channel && entry.botId === target.botId
+      && entry.conversationKey === target.conversationKey && entry.sessionId === target.sessionId))) throw new Error('当前机器人尚未获得主动发送权限');
     return target;
   }
 
@@ -82,7 +111,7 @@ export function createScheduledService({ ctx, store, conversations, context, ens
     const action = args.action;
     const target = await uniqueOrigin(exec?.agent);
     const own = (job) => job && job.channel === target.channel && job.botId === target.botId
-      && job.conversationKey === target.conversationKey && job.sessionId === target.sessionId;
+      && job.sessionId === target.sessionId && (target.targetId ? job.targetId === target.targetId : job.conversationKey === target.conversationKey);
     if (action === 'list') return { ok: true, message: '当前私聊预约', jobs: settings().jobs.filter(own).slice(-30).map(publicJob) };
     if (action === 'create') {
       const scheduledAt = parseTime(args.at);
@@ -92,8 +121,8 @@ export function createScheduledService({ ctx, store, conversations, context, ens
       if (!prompt || prompt.length > 2000) throw new Error('提醒提示词须为 1–2000 字');
       if (settings().jobs.filter((job) => job.status === 'queued').length >= MAX_PENDING) throw new Error('待发送队列已满');
       const job = { id: `sm_${randomUUID()}`, channel: target.channel, botId: target.botId,
-        conversationKey: target.conversationKey, sessionId: target.sessionId,
-        chatLabel: target.chatLabel, scheduledAt, prompt, createdAt: Date.now(),
+        conversationKey: target.conversationKey, targetId: target.targetId ?? '', route: target.route ?? null,
+        sessionId: target.sessionId, chatLabel: target.chatLabel, scheduledAt, prompt, createdAt: Date.now(),
         status: 'queued', error: '', sentAt: null };
       settings().jobs.push(job);
       persistNow();
@@ -149,13 +178,20 @@ export function createScheduledService({ ctx, store, conversations, context, ens
   async function verifyTarget(job) {
     const bots = await conversations.bots();
     const bot = bots.find((item) => item.botId === job.botId && item.channel === job.channel);
-    const bound = bot && conversations.conversationsFor(bot, { force: true }).find((item) => item.key === job.conversationKey);
+    if (!bot) throw new Error('机器人已下线，已停止投递');
+    if (!['qq', 'weixin'].includes(job.channel)) {
+      const targets = await conversations.targetsFor(bot);
+      const target = targets.find((item) => item.targetId === job.targetId && item.kind === 'user');
+      if (!target || JSON.stringify(target.route) !== JSON.stringify(job.route)) throw new Error('原私聊投递目标已变更，已停止投递');
+      if (!settings().enabled || !settings().allowedBots.some((item) => item.channel === job.channel && item.botId === job.botId)) throw new Error('机器人主动发送权限已撤销');
+      return target;
+    }
+    const bound = conversations.conversationsFor(bot, { force: true }).find((item) => item.key === job.conversationKey);
     if (!bound || bound.sessionId !== job.sessionId || bound.kind !== 'user'
       || !bound.key.startsWith(PRIVATE_KEY[job.channel])) throw new Error('原私聊绑定已变更，已停止投递');
-    if (!settings().enabled || !settings().allowedPrivateChats.some((item) => item.channel === job.channel
-      && item.botId === job.botId && item.conversationKey === job.conversationKey && item.sessionId === job.sessionId)) {
-      throw new Error('私聊主动发送权限已撤销');
-    }
+    if (!settings().enabled || !(settings().allowedBots.some((item) => item.channel === job.channel && item.botId === job.botId)
+      || settings().allowedPrivateChats.some((item) => item.channel === job.channel
+      && item.botId === job.botId && item.conversationKey === job.conversationKey && item.sessionId === job.sessionId))) throw new Error('私聊主动发送权限已撤销');
     return bound;
   }
   async function deliver(job) {
@@ -195,18 +231,23 @@ export function createScheduledService({ ctx, store, conversations, context, ens
     } finally { running = false; }
   }
   async function setAuthorization(input) {
-    const requested = normalizeScheduled({ enabled: input?.enabled, allowedPrivateChats: input?.allowedPrivateChats }).allowedPrivateChats;
-    if (!Array.isArray(input?.allowedPrivateChats) || typeof input?.enabled !== 'boolean') throw new Error('授权数据不完整');
-    if (requested.length !== input.allowedPrivateChats.length) throw new Error('存在无效或重复的私聊授权');
+    const normalized = normalizeScheduled({ enabled: input?.enabled, allowedBots: input?.allowedBots, allowedPrivateChats: input?.allowedPrivateChats });
+    if (!Array.isArray(input?.allowedBots) && !Array.isArray(input?.allowedPrivateChats)) throw new Error('授权数据不完整');
+    const requestedBots = normalized.allowedBots;
     const bots = await conversations.bots();
-    for (const entry of requested) {
+    for (const entry of requestedBots) {
       const bot = bots.find((item) => item.channel === entry.channel && item.botId === entry.botId);
-      const match = bot && conversations.conversationsFor(bot, { force: true }).find((item) =>
-        item.key === entry.conversationKey && item.sessionId === entry.sessionId && item.kind === 'user');
-      if (!match) throw new Error('授权列表中有已解绑或非私聊的窗口');
+      if (!bot || UNSUPPORTED.has(entry.channel)) throw new Error('授权列表中有不支持的平台');
+      if (!['qq', 'weixin'].includes(entry.channel)) {
+        const targets = await conversations.targetsFor(bot);
+        if (!targets.some((target) => target.kind === 'user')) throw new Error('该机器人没有可用的私聊投递目标');
+      } else if (!normalized.allowedPrivateChats.some((item) => item.channel === entry.channel && item.botId === entry.botId)) {
+        throw new Error('QQ/微信授权需要至少一个已绑定私聊');
+      }
     }
     settings().enabled = input.enabled;
-    settings().allowedPrivateChats = requested;
+    settings().allowedBots = requestedBots;
+    settings().allowedPrivateChats = normalized.allowedPrivateChats;
     persistNow();
     syncTool();
     return snapshot();

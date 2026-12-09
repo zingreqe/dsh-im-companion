@@ -130,7 +130,7 @@ function summaryTime(summary) {
   return 0;
 }
 
-export function createConversationService({ listBots, log, ctx, onebot }) {
+export function createConversationService({ listBots, listTargets, describeConversationSync, log, ctx, onebot }) {
   const cache = new Map();
   let cachedBots = { at: 0, bots: [] };
   let cachedSessions = { at: 0, map: new Map() };
@@ -155,6 +155,18 @@ export function createConversationService({ listBots, log, ctx, onebot }) {
       return cachedBots.bots;
     }
     return cachedBots.bots;
+  }
+
+  async function targetsFor(bot) {
+    if (bot.channel === 'onebot' || !listTargets) return [];
+    try {
+      const result = await listTargets(bot.botId);
+      const targets = Array.isArray(result) ? result : result?.targets;
+      return Array.isArray(targets) ? targets.filter((target) => target?.kind === 'user' && target?.targetId && target?.route) : [];
+    } catch (error) {
+      log('warn', `读取 ${bot.channel}/${bot.botId} 投递目标失败：${error?.message ?? error}`);
+      return [];
+    }
   }
 
   function invalidate() {
@@ -321,6 +333,7 @@ export function createConversationService({ listBots, log, ctx, onebot }) {
         botLabel: botDisplayLabel(bot),
         conversations: conversationsFor(bot),
         sessions: await sessionsFor(bot),
+        targets: await targetsFor(bot),
       });
     }
     return out;
@@ -367,6 +380,8 @@ export function createConversationService({ listBots, log, ctx, onebot }) {
     invalidate,
     conversationsFor,
     sessionsFor,
+    targetsFor,
+    describeConversationSync,
     selectSession,
     resolveBySession,
   };

@@ -59,6 +59,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   scheduled: Object.freeze({
     enabled: false,
     allowedPrivateChats: Object.freeze([]),
+    allowedBots: Object.freeze([]),
     jobs: Object.freeze([]),
   }),
 });
@@ -166,7 +167,17 @@ export function normalizeTopics(raw) {
 export function normalizeScheduled(raw) {
   const source = objectOrNull(raw) ?? {};
   const allowedPrivateChats = [];
+  const allowedBots = [];
   const seen = new Set();
+  const botSeen = new Set();
+  for (const value of Array.isArray(source.allowedBots) ? source.allowedBots.slice(0, 200) : []) {
+    const item = objectOrNull(value);
+    const channel = asString(item?.channel).trim().slice(0, 40);
+    const botId = asString(item?.botId).trim().slice(0, 128);
+    if (!channel || !botId || botSeen.has(`${channel}\0${botId}`)) continue;
+    botSeen.add(`${channel}\0${botId}`);
+    allowedBots.push({ channel, botId });
+  }
   for (const value of Array.isArray(source.allowedPrivateChats) ? source.allowedPrivateChats.slice(0, 200) : []) {
     const item = objectOrNull(value);
     if (!item || !['qq', 'weixin'].includes(item.channel)) continue;
@@ -178,22 +189,29 @@ export function normalizeScheduled(raw) {
     if (seen.has(identity)) continue;
     seen.add(identity);
     allowedPrivateChats.push({ channel: item.channel, botId, conversationKey, sessionId });
+    if (!botSeen.has(`${item.channel}\0${botId}`)) {
+      botSeen.add(`${item.channel}\0${botId}`);
+      allowedBots.push({ channel: item.channel, botId });
+    }
   }
   const jobs = [];
   const jobIds = new Set();
   for (const value of Array.isArray(source.jobs) ? source.jobs : []) {
     const item = objectOrNull(value);
-    if (!item || !['qq', 'weixin'].includes(item.channel)) continue;
+    if (!item || typeof item.channel !== 'string' || !item.channel || item.channel === 'email') continue;
     const id = asString(item.id).trim().slice(0, 80);
     const botId = asString(item.botId).trim().slice(0, 128);
     const conversationKey = asString(item.conversationKey).trim().slice(0, 256);
+    const targetId = asString(item.targetId).trim().slice(0, 128);
     const sessionId = asString(item.sessionId).trim().slice(0, 200);
+    const route = objectOrNull(item.route);
     const prompt = asString(item.prompt).trim().slice(0, 2000);
     const status = ['queued', 'sending', 'sent', 'failed', 'cancelled'].includes(item.status) ? item.status : 'failed';
+    const legacyPrivate = item.channel === 'qq' ? conversationKey.startsWith('c2c:') : item.channel === 'weixin' && conversationKey.startsWith('p2p:');
     if (!id || jobIds.has(id) || !botId || !sessionId || !prompt || !Number.isFinite(item.scheduledAt)
-      || !(item.channel === 'qq' ? conversationKey.startsWith('c2c:') : conversationKey.startsWith('p2p:'))) continue;
+      || (!legacyPrivate && (!targetId || !route))) continue;
     jobIds.add(id);
-    jobs.push({ id, channel: item.channel, botId, conversationKey, sessionId, prompt,
+    jobs.push({ id, channel: item.channel, botId, conversationKey, targetId, route, sessionId, prompt,
       chatLabel: asString(item.chatLabel).slice(0, 100), scheduledAt: item.scheduledAt,
       status,
       createdAt: Number.isFinite(item.createdAt) ? item.createdAt : 0,
@@ -203,7 +221,7 @@ export function normalizeScheduled(raw) {
   }
   const keptHistory = jobs.filter((job) => !['queued', 'sending'].includes(job.status)).slice(-400);
   const active = jobs.filter((job) => ['queued', 'sending'].includes(job.status));
-  return { enabled: asBool(source.enabled, false), allowedPrivateChats,
+  return { enabled: asBool(source.enabled, false), allowedPrivateChats, allowedBots,
     jobs: [...keptHistory, ...active].sort((a, b) => a.createdAt - b.createdAt) };
 }
 
