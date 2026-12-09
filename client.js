@@ -452,7 +452,7 @@ window.__ModuleLoader__.load({
       const [expanded, setExpanded] = useState(false);
       const [platform, setPlatform] = useState('');
 
-      const platformLabels = { qq: 'QQ', weixin: '微信', feishu: '飞书', telegram: 'Telegram', discord: 'Discord', slack: 'Slack', dingtalk: '钉钉', wecom: '企业微信', wecomapp: '企业微信应用', matrix: 'Matrix', imessage: 'iMessage', whatsapp: 'WhatsApp' };
+      const platformLabels = { qq: 'QQ', weixin: '微信', feishu: '飞书', telegram: 'Telegram', discord: 'Discord', slack: 'Slack', dingtalk: '钉钉', wecom: '企业微信', wecomapp: '企业微信应用', 'wecom-app': '企业微信应用', matrix: 'Matrix', imessage: 'iMessage', whatsapp: 'WhatsApp' };
       const eligible = useMemo(() => bots.filter((bot) => platformLabels[bot.channel] && bot.channel !== 'onebot' && bot.channel !== 'email')
         .filter((bot) => (bot.channel === 'qq' || bot.channel === 'weixin')
           ? (bot.conversations ?? []).some((chat) => chat.kind === 'user' && (bot.sessions ?? []).some((session) => session.kind === 'user' && session.key === chat.key && session.sessionId && !session.archived))

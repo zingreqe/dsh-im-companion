@@ -3,7 +3,7 @@ import { normalizeScheduled } from './settings.mjs';
 import { splitParagraphs } from './splitter.mjs';
 import { deliverDshImPieces } from './auto.mjs';
 
-const CHANNELS = new Set(['qq', 'weixin', 'feishu', 'telegram', 'discord', 'slack', 'dingtalk', 'wecom', 'wecomapp', 'matrix', 'imessage', 'whatsapp']);
+const CHANNELS = new Set(['qq', 'weixin', 'feishu', 'telegram', 'discord', 'slack', 'dingtalk', 'wecom', 'wecomapp', 'wecom-app', 'matrix', 'imessage', 'whatsapp']);
 const UNSUPPORTED = new Set(['email', 'office', 'onebot']);
 const TICK_MS = 10_000;
 const MAX_PENDING = 100;
