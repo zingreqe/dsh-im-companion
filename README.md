@@ -78,6 +78,6 @@ Host 侧包装 `typertGateway.invoke`，只处理 dsh-im 的 owner peer（`inter
 
 ## 改动与重载
 
-- 改了 Host 侧（`index.js`、`src/*.mjs`）：用 `plugin_manager set_bundle` 禁用再启用会把插件重新 import（实测 Host 模块会重新执行），不必重启整个 DSH；不放心就重启。
+- 改了 Host 侧（`index.js`、`src/*.mjs`）：用 `plugin_manager set_bundle` 禁用再启用会把插件重新 import（实测 Host 模块会重新执行）；**但涉及发送路径（`targets.mjs`、分段、投递格式）的改动，热重载可能留下仍在干活的旧实例，表现是代码改了却不生效**——这类改动请直接重启整个 DSH 再验证，别只看热重载有没有报错。
 - 改了客户端半（`client.js`）：`dsh-client-modules` 只在包来源变化时重读文件。没有 `pnpm run dev:web` 看护时，刷新页面拿到的仍是旧 bundle；用 `plugin_manager set_bundle` 先把 `dsh-im-companion` 设为 `enabled:false` 再设回 `true`，让 Loader 条目重挂即可，随后刷新页面。
 - `plugin_manager install_bundle` 对已安装的包会返回 `already-installed`，升级版本号也不会覆盖安装；要么先 `remove_bundle` 再装，要么直接改源码（profile 里是软链接）。
