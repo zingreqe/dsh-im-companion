@@ -442,6 +442,204 @@ window.__ModuleLoader__.load({
       );
     }
 
+    // These endpoints are intentionally separate from /save: a queued job must never be
+    // recreated by a settings save or by opening this Web panel.
+    function ScheduledSection({ bots }) {
+      const [queue, setQueue] = useState(null);
+      const [authorization, setAuthorization] = useState({ enabled: false, allowedPrivateChats: [] });
+      const [message, setMessage] = useState('');
+      const [working, setWorking] = useState(false);
+      const [expanded, setExpanded] = useState(false);
+      const [platform, setPlatform] = useState('');
+
+      const platformLabels = { qq: 'QQ', weixin: '微信', feishu: '飞书', telegram: 'Telegram', discord: 'Discord', slack: 'Slack', dingtalk: '钉钉', wecom: '企业微信', wecomapp: '企业微信应用', 'wecom-app': '企业微信应用', matrix: 'Matrix', imessage: 'iMessage', whatsapp: 'WhatsApp' };
+      // 平台已经由左栏区分，这里只留机器人自身的名字，避免「微信 · 微信 · id」。
+      const nameOf = (bot) => {
+        const raw = String(bot.botLabel ?? bot.label ?? bot.botId ?? '').trim();
+        const parts = raw.split('·').map((part) => part.trim()).filter(Boolean);
+        const trimmed = parts.length > 1 ? parts.slice(1).join(' · ') : raw;
+        return trimmed || bot.botId;
+      };
+      const eligible = useMemo(() => bots.filter((bot) => platformLabels[bot.channel] && bot.channel !== 'onebot' && bot.channel !== 'email')
+        .filter((bot) => (bot.channel === 'qq' || bot.channel === 'weixin')
+          ? (bot.conversations ?? []).some((chat) => chat.kind === 'user' && (bot.sessions ?? []).some((session) => session.kind === 'user' && session.key === chat.key && session.sessionId && !session.archived))
+          : (bot.targets ?? []).some((target) => target.kind === 'user'))
+        .map((bot) => ({ channel: bot.channel, botId: bot.botId, label: nameOf(bot) })), [bots]);
+      const platforms = [...new Set(eligible.map((item) => item.channel))];
+      const selectedPlatform = platforms.includes(platform) ? platform : (platforms[0] ?? '');
+      const platformBots = eligible.filter((item) => item.channel === selectedPlatform);
+      const keyOf = (item) => `${item.channel}\u0000${item.botId}`;
+      const fetchQueue = useCallback(async () => {
+        const response = await fetch(`${API}/state`, { credentials: 'same-origin' });
+        const payload = await response.json();
+        if (!response.ok || !payload?.state?.scheduled) throw new Error(payload?.error ?? `HTTP ${response.status}`);
+        setQueue(payload.state.scheduled.jobs ?? []);
+        setAuthorization(payload.state.scheduled);
+      }, []);
+      useEffect(() => {
+        let live = true;
+        const refresh = () => { void fetchQueue().catch((error) => { if (live) setMessage(`读取预约队列失败：${error.message}`); }); };
+        refresh();
+        const timer = setInterval(refresh, 15000);
+        return () => { live = false; clearInterval(timer); };
+      }, [fetchQueue]);
+      const request = async (path, body, success) => {
+        setWorking(true);
+        setMessage('');
+        try {
+          const response = await fetch(`${API}${path}`, { method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          const payload = await response.json();
+          if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`);
+          await fetchQueue();
+          setMessage(success);
+          return true;
+        } catch (error) {
+          setMessage(`操作失败：${error.message}`);
+          return false;
+        } finally { setWorking(false); }
+      };
+      const allowed = authorization.allowedBots ?? [];
+      const toggleAuthorization = (item) => {
+        const next = allowed.some((entry) => keyOf(entry) === keyOf(item))
+          ? allowed.filter((entry) => keyOf(entry) !== keyOf(item))
+          : [...allowed, { channel: item.channel, botId: item.botId }];
+        void request('/scheduled/authorization', { enabled: authorization.enabled, allowedBots: next }, '私聊授权已更新');
+      };
+      const statusLabel = { queued: '排队中', sending: '发送中', failed: '失败' };
+      const platformName = (channel) => platformLabels[channel] ?? channel ?? '未知平台';
+      // 已发送 / 已取消不再展示，避免队列被历史记录撑满。
+      const pending = (queue ?? []).filter((job) => job.status === 'queued' || job.status === 'sending' || job.status === 'failed');
+      const queueing = (queue ?? []).filter((job) => job.status === 'queued').length;
+      const chip = (text, danger) => h('span', {
+        style: {
+          fontSize: 11, lineHeight: '16px', padding: '1px 7px', borderRadius: 999,
+          border: `1px solid ${danger ? C.danger : C.border}`,
+          color: danger ? C.danger : C.muted,
+          whiteSpace: 'nowrap',
+        },
+      }, text);
+
+      const platformTab = (channel) => h('button', {
+        type: 'button',
+        key: channel,
+        onClick: () => setPlatform(channel),
+        style: {
+          border: 'none',
+          borderLeft: `2px solid ${channel === selectedPlatform ? C.accent : 'transparent'}`,
+          background: channel === selectedPlatform ? C.input : 'transparent',
+          color: channel === selectedPlatform ? C.text : C.muted,
+          borderRadius: 6,
+          padding: '7px 8px',
+          fontSize: 13,
+          textAlign: 'left',
+          cursor: 'pointer',
+          fontFamily: 'inherit',
+        },
+      }, platformLabels[channel]);
+
+      const botRow = (item) => {
+        const checked = allowed.some((entry) => keyOf(entry) === keyOf(item));
+        return h('label', {
+          key: keyOf(item),
+          style: {
+            display: 'flex', alignItems: 'center', gap: 9,
+            padding: '8px 10px', borderRadius: 8,
+            border: `1px solid ${checked ? C.accent : C.border}`,
+            background: checked ? C.input : 'transparent',
+            cursor: working ? 'default' : 'pointer',
+            minWidth: 0,
+          },
+        },
+          h('input', {
+            type: 'checkbox',
+            checked,
+            disabled: working,
+            onChange: () => toggleAuthorization(item),
+            style: { accentColor: C.accent, margin: 0, cursor: 'pointer', flex: 'none' },
+          }),
+          h('span', {
+            style: {
+              fontSize: 13, color: C.text, lineHeight: 1.4,
+              overflowWrap: 'anywhere', wordBreak: 'break-all', minWidth: 0,
+            },
+          }, item.label));
+      };
+
+      const queueRow = (job) => h('div', {
+        key: job.id,
+        style: { border: `1px solid ${job.status === 'failed' ? C.danger : C.border}`, borderRadius: 10, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 6 },
+      },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+          h('span', { style: { fontSize: 13, fontWeight: 600, color: C.text } }, formatTime(job.scheduledAt)),
+          chip(platformName(job.channel)),
+          chip((() => {
+            const parts = String(job.chatLabel ?? '').split('·').map((part) => part.trim()).filter(Boolean);
+            const trimmed = parts.length > 1 ? parts.slice(1).join(' · ') : parts[0];
+            return trimmed || job.botId || job.sessionId;
+          })()),
+          h('span', { style: { flex: 1 } }),
+          chip(statusLabel[job.status] ?? job.status, job.status === 'failed')),
+        h('div', { style: { fontSize: 12, color: C.muted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } }, job.prompt),
+        job.error ? h('div', { style: { fontSize: 11, color: C.danger, overflowWrap: 'anywhere' } }, job.error) : null,
+        job.status === 'queued' ? h('div', { style: { display: 'flex', justifyContent: 'flex-end' } },
+          h('button', {
+            type: 'button',
+            disabled: working,
+            onClick: () => void request('/scheduled/cancel', { id: job.id }, '已取消预约'),
+            style: { ...buttonStyle('ghost'), padding: '4px 12px', fontSize: 12, opacity: working ? 0.5 : 1 },
+          }, '取消预约')) : null);
+
+      return h(Section, { title: '主动发送', subtitle: '模型可在已授权的 IM 私聊里预约一条消息，到点回到原会话生成并发出。', style: { marginTop: 0 },
+        right: h('button', { type: 'button', onClick: () => void fetchQueue().catch((error) => setMessage(`刷新失败：${error.message}`)), style: buttonStyle('ghost') }, '刷新') },
+        h('button', {
+          type: 'button',
+          onClick: () => setExpanded(!expanded),
+          style: {
+            width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+            background: 'transparent', border: `1px solid ${C.border}`, borderRadius: 10,
+            padding: '10px 12px', color: C.text, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit',
+          },
+        },
+          h('span', { style: { color: C.muted } }, '私聊授权'),
+          h('span', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: C.faint } },
+            h('span', {}, allowed.length ? `已授权 ${allowed.length} 个机器人` : '未授权任何机器人'),
+            h('span', { style: { fontSize: 10 } }, expanded ? '▲' : '▼'))),
+
+        expanded ? h('div', {
+          style: { border: `1px solid ${C.border}`, borderRadius: 10, marginTop: 10, overflow: 'hidden' },
+        },
+          h('div', { style: { padding: '10px 12px', borderBottom: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' } },
+            h('div', { style: { pointerEvents: working ? 'none' : 'auto', opacity: working ? 0.6 : 1 } },
+              h(Toggle, {
+                checked: authorization.enabled === true,
+                label: authorization.enabled ? '预约已开启' : '预约已关闭',
+                onChange: (enabled) => { if (!working) void request('/scheduled/authorization', { enabled, allowedBots: allowed }, '私聊授权已更新'); },
+              })),
+            h('span', { style: { fontSize: 11, color: C.faint } }, '只授权机器人，群聊永远不可预约')),
+          platforms.length ? h('div', { style: { display: 'grid', gridTemplateColumns: '132px 1fr' } },
+            h('div', {
+              style: { display: 'flex', flexDirection: 'column', gap: 2, padding: 8, borderRight: `1px solid ${C.border}`,
+                background: 'var(--dsw-alias-bg-layer-1, rgba(255,255,255,.02))' },
+            }, platforms.map(platformTab)),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, padding: 8, maxHeight: 220, overflowY: 'auto' } },
+              platformBots.length ? platformBots.map(botRow)
+                : h('span', { style: { fontSize: 12, color: C.faint, padding: 4 } }, '这个平台还没有可用的私聊机器人。')))
+            : h('div', { style: { fontSize: 12, color: C.faint, padding: 12 } }, '没有检测到支持主动投递的私聊机器人。'))
+          : null,
+
+        message ? h('div', {
+          role: 'status',
+          style: { marginTop: 10, fontSize: 12, color: message.includes('失败') ? C.danger : C.muted },
+        }, message) : null,
+
+        h('div', { style: { marginTop: 16, fontSize: 12, color: C.muted } }, queueing ? `排队中 ${queueing} 条` : '当前没有排队的预约'),
+        queue === null ? h('div', { style: { fontSize: 12, color: C.faint, marginTop: 8 } }, '加载中…')
+          : pending.length === 0 ? h('div', { style: { fontSize: 12, color: C.faint, marginTop: 8 } }, '队列是空的。已发送和已取消的记录不再显示。')
+          : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8, maxHeight: 320, overflowY: 'auto' } },
+            pending.map(queueRow)));
+    }
+
     function TopicsSection({ topics, onChange }) {
       const items = Array.isArray(topics.items) ? topics.items : [];
       const [editing, setEditing] = useState(null);
@@ -805,6 +1003,8 @@ window.__ModuleLoader__.load({
             ),
           ),
         ),
+
+        h(ScheduledSection, { bots }),
 
         h('div', { style: { marginTop: 0 } },
           h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 } },

@@ -8,6 +8,20 @@ const TICK_MS = 30_000;
 const SHUTDOWN = new Set(['bot-not-connected', 'unknown-bot', 'delivery-failed']);
 const MAX_BUBBLES = 6;
 
+/** Shared dsh-im delivery path for automatic and model-scheduled messages. */
+export async function deliverDshImPieces({ botId, channel, conversation, pieces, ensureTarget, sendText, segment, beforeSend, afterSend }) {
+  const targetId = await ensureTarget(botId, channel, conversation.kind, conversation.route);
+  for (let index = 0; index < pieces.length; index += 1) {
+    if (beforeSend) await beforeSend();
+    await sendText(botId, targetId, pieces[index]);
+    if (afterSend) afterSend();
+    if (index < pieces.length - 1) {
+      const delay = Math.min(1500, pacingDelayMs(pieces[index], segment));
+      if (delay > 0) await sleep(delay);
+    }
+  }
+}
+
 function minutesOf(hhmm) {
   const [hour, minute] = hhmm.split(':').map(Number);
   return hour * 60 + minute;
@@ -256,19 +270,10 @@ export function createAutoMessenger({
     if (entity.channel === 'onebot') {
       await deliverViaOnebot(delivery, text, pieces);
     } else {
-      const targetId = await ensureTarget(
-        entity.botId,
-        entity.channel,
-        delivery.conversation.kind,
-        delivery.conversation.route,
-      );
-      for (let index = 0; index < pieces.length; index += 1) {
-        await sendText(entity.botId, targetId, pieces[index]);
-        if (index < pieces.length - 1) {
-          const delay = Math.min(1500, pacingDelayMs(pieces[index], settings().segment));
-          if (delay > 0) await sleep(delay);
-        }
-      }
+      await deliverDshImPieces({
+        botId: entity.botId, channel: entity.channel, conversation: delivery.conversation,
+        pieces, ensureTarget, sendText, segment: settings().segment,
+      });
     }
 
     if (st.dayKey !== zoned.day) {

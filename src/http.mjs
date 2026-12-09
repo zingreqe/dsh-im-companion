@@ -4,6 +4,8 @@ import { normalizeBotConfig } from './settings.mjs';
 const STATE_ROUTE = '/api/dsh-im-companion/state';
 const SAVE_ROUTE = '/api/dsh-im-companion/save';
 const TEST_ROUTE = '/api/dsh-im-companion/test';
+const AUTH_ROUTE = '/api/dsh-im-companion/scheduled/authorization';
+const CANCEL_ROUTE = '/api/dsh-im-companion/scheduled/cancel';
 
 const CHANNEL_LABEL = {
   weixin: '微信',
@@ -79,6 +81,7 @@ async function buildState(deps) {
     botLabel: entity.botLabel ?? null,
     conversations: entity.conversations ?? [],
     sessions: entity.sessions ?? [],
+    targets: entity.targets ?? [],
     config: settings.auto.bots[entity.entityId] ?? null,
     runtime: runtime[entity.entityId] ?? null,
   }));
@@ -94,6 +97,7 @@ async function buildState(deps) {
         forgetDays: settings.topics.forgetDays,
         items: topics.list(),
       },
+      scheduled: deps.scheduled.snapshot(),
       logs: deps.log.list(),
       stats: stats?.() ?? null,
     },
@@ -105,7 +109,7 @@ async function buildState(deps) {
  * owner-only). Routed requests inherit the Harness Host/Origin fence.
  */
 export function bindRoutes(connection, deps) {
-  const { store, conversations, auto, topics, log } = deps;
+  const { store, conversations, auto, topics, scheduled, log } = deps;
   const registered = [];
 
   registered.push(connection.fetch.register({
@@ -142,6 +146,7 @@ export function bindRoutes(connection, deps) {
           auto: { enabled, prompt, bots },
           state: current.state,
           topics: topicsBody,
+          scheduled: current.scheduled,
         });
         topics.syncTool();
         topics.prune();
@@ -173,6 +178,35 @@ export function bindRoutes(connection, deps) {
       } catch (error) {
         log.warn(`测试发送失败：${error?.message ?? error}`);
         return jsonResponse(502, { ok: false, error: String(error?.message ?? error) });
+      }
+    },
+  }));
+
+  registered.push(connection.fetch.register({
+    path: AUTH_ROUTE,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      const body = await readJsonBody(request);
+      if (!body) return jsonResponse(400, { ok: false, error: '请求体不是合法 JSON' });
+      try {
+        return jsonResponse(200, { ok: true, authorization: await scheduled.setAuthorization(body) });
+      } catch (error) {
+        return jsonResponse(400, { ok: false, error: String(error?.message ?? error) });
+      }
+    },
+  }));
+  registered.push(connection.fetch.register({
+    path: CANCEL_ROUTE,
+    methods: ['POST'],
+    requestBody: 'buffered',
+    fetch: async (request) => {
+      const body = await readJsonBody(request);
+      if (!body || typeof body.id !== 'string') return jsonResponse(400, { ok: false, error: '缺少预约 ID' });
+      try {
+        return jsonResponse(200, { ok: true, job: scheduled.cancelFromPanel(body.id) });
+      } catch (error) {
+        return jsonResponse(400, { ok: false, error: String(error?.message ?? error) });
       }
     },
   }));
